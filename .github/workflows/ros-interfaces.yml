@@ -1,0 +1,43 @@
+name: ROS interface verification
+on:
+  push:
+    branches: [development/protocol2]
+  pull_request:
+    branches: [development/protocol2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interfaces:
+    runs-on: ubuntu-22.04
+    container: ros:humble-ros-base-jammy
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git build-essential python3-colcon-common-extensions ros-humble-rosidl-default-generators
+      - uses: actions/checkout@v4
+        with:
+          path: src/lifter_interfaces
+          persist-credentials: false
+      - name: Build and test the generated interfaces
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --packages-select lifter_interfaces
+          colcon test --packages-select lifter_interfaces
+          colcon test-result --verbose
+          source install/local_setup.bash
+          python3 - <<'PY'
+          from rclpy.serialization import deserialize_message, serialize_message
+          from lifter_interfaces.msg import Event, SupervisorState, Telemetry
+          from lifter_interfaces.srv import Command, SupervisedCommand, Supervision
+          for cls in (Event, SupervisorState, Telemetry,
+                      Command.Request, Command.Response, SupervisedCommand.Request,
+                      SupervisedCommand.Response, Supervision.Request, Supervision.Response):
+              message = cls()
+              assert deserialize_message(serialize_message(message), cls) == message
+          PY
